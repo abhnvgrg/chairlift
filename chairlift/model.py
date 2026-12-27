@@ -1,9 +1,9 @@
 """Llama-style transformer that reads and writes a paged KV cache.
 
-Parameter names match Hugging Face checkpoints, except that each layer's query, key and value
-matrices are joined into one. Starting any operation on a GPU costs PyTorch about 20 microseconds of
-CPU time, however small it is, and in a small model that adds up to more than the GPU's own work. So
-the attention code prefers one large operation to several small ones.
+Starting an operation on a GPU costs PyTorch tens of microseconds of CPU time, however small the
+operation is, and in a small model that adds up to more than the GPU's own work. So the attention
+code prefers one large operation to several small ones, and joins the query, key and value matrices
+of a layer when the weights are loaded. The other names match Hugging Face checkpoints.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ class Row:
 class Batch:
     tokens: Tensor  # [B, Q], padded with 0
     positions: Tensor  # [B, Q]
-    real: Tensor  # which of the B * Q places hold a token and not padding
+    real: Tensor | None  # which of the B * Q places hold a token. None when all of them do
     write_block: Tensor  # where the keys and values of those tokens go
     write_offset: Tensor
     table: Tensor  # [B, N] block ids to read
@@ -81,7 +81,7 @@ class Batch:
         return cls(
             tokens=t(tokens),
             positions=pos_t,
-            real=t(real),
+            real=t(real) if len(real) < len(rows) * width else None,
             write_block=t(write_block),
             write_offset=t(write_offset),
             table=t(table),
@@ -103,7 +103,8 @@ class RMSNorm(nn.Module):
 
 def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
     """Rotary embedding: turn every pair ``(x[i], x[i + dim / 2])`` by its angle."""
-    return torch.addcmul(x * cos, x.roll(x.shape[-1] // 2, dims=-1), sin)
+    swapped = x.unflatten(-1, (2, -1)).flip(-2).flatten(-2)
+    return torch.addcmul(x * cos, swapped, sin)
 
 
 def gather(memory: Tensor, table: Tensor) -> Tensor:
@@ -132,7 +133,9 @@ class Attention(nn.Module):
         qk, v = qkv.split((self.heads + self.kv_heads, self.kv_heads), dim=2)
         q, k = rotate(qk, cos, sin).split((self.heads, self.kv_heads), dim=2)
 
-        kv = torch.cat((k, v), dim=2).flatten(0, 1).index_select(0, b.real)
+        kv = torch.cat((k, v), dim=2).flatten(0, 1)
+        if b.real is not None:
+            kv = kv.index_select(0, b.real)
         memory[b.write_block, b.write_offset] = kv
         k, v = gather(memory, b.table).transpose(1, 2).chunk(2, dim=1)  # [B, kv_heads, T, dim]
 
@@ -235,11 +238,9 @@ class Transformer(nn.Module):
         for f in files:
             state.update(load_file(path / f, device=str(device)))
         state = {k: v.to(dtype) for k, v in state.items()}
-        for n in range(model.cfg.num_layers):
-            attention = f"model.layers.{n}.self_attn."
-            for kind in ("weight", "bias") if model.cfg.qkv_bias else ("weight",):
-                parts = [state.pop(f"{attention}{name}_proj.{kind}") for name in "qkv"]
-                state[f"{attention}qkv_proj.{kind}"] = torch.cat(parts)
+        for name in model.state_dict():
+            if "qkv_proj" in name:
+                state[name] = torch.cat([state.pop(name.replace("qkv", part)) for part in "qkv"])
         if model.cfg.tie_embeddings:
             state["lm_head.weight"] = state["model.embed_tokens.weight"]
         model.load_state_dict(state, assign=True)
