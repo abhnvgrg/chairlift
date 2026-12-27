@@ -1,11 +1,15 @@
 """Llama-style transformer that reads and writes a paged KV cache.
 
-Parameter names match Hugging Face checkpoints, so weights load without a mapping table.
+Parameter names match Hugging Face checkpoints, except that each layer's query, key and value
+matrices are joined into one. Starting any operation on a GPU costs PyTorch about 20 microseconds of
+CPU time, however small it is, and in a small model that adds up to more than the GPU's own work. So
+the attention code prefers one large operation to several small ones.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence as Seq
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,12 +40,14 @@ class Batch:
     write_block: Tensor  # where the keys and values of those tokens go
     write_offset: Tensor
     table: Tensor  # [B, N] block ids to read
-    mask: Tensor  # [B, 1, heads per kv head * Q, N * block_size]
+    mask: Tensor  # [B, 1, heads per kv head * Q, N * block_size], 0 to look, -inf to look away
     pick_row: Tensor  # where to compute logits
     pick_col: Tensor
 
     @classmethod
-    def build(cls, rows: Seq[Row], block_size: int, group: int, device: torch.device) -> Batch:
+    def build(
+        cls, rows: Seq[Row], block_size: int, group: int, dtype: torch.dtype, device: torch.device
+    ) -> Batch:
         width = max(len(r.tokens) for r in rows)
         depth = max(-(-(r.start + len(r.tokens)) // block_size) for r in rows)
         tokens, positions, real, table = [], [], [], []
@@ -70,7 +76,8 @@ class Batch:
         reach = torch.arange(depth * block_size, device=device)
         # A query sees its own position and everything before it. That also hides the padding in
         # the block table, which always comes later.
-        mask = reach[None, None, :] <= pos_t[:, :, None]
+        visible = reach[None, None, :] <= pos_t[:, :, None]
+        mask = torch.where(visible, 0.0, -math.inf).to(dtype)
         return cls(
             tokens=t(tokens),
             positions=pos_t,
@@ -95,12 +102,12 @@ class RMSNorm(nn.Module):
 
 
 def rotate(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
-    a, b = x.chunk(2, dim=-1)
-    return x * cos + torch.cat((-b, a), dim=-1) * sin
+    """Rotary embedding: turn every pair ``(x[i], x[i + dim / 2])`` by its angle."""
+    return torch.addcmul(x * cos, x.roll(x.shape[-1] // 2, dims=-1), sin)
 
 
 def gather(memory: Tensor, table: Tensor) -> Tensor:
-    """Copy each sequence's scattered blocks into one padded batch: ``[B, T, kv_heads, dim]``.
+    """Copy each sequence's scattered blocks into one padded batch: ``[B, T, 2 * kv_heads, dim]``.
 
     This copy is the price of paging without a custom attention kernel. ``memory[table]`` would do
     the same and takes twice as long. See "What paging costs" in docs/design.md.
@@ -115,22 +122,19 @@ class Attention(nn.Module):
         super().__init__()
         self.heads, self.kv_heads, self.dim = cfg.num_heads, cfg.num_kv_heads, cfg.head_dim
         self.group = cfg.num_heads // cfg.num_kv_heads
-        self.q_proj = nn.Linear(cfg.hidden_size, self.heads * self.dim, bias=cfg.qkv_bias)
-        self.k_proj = nn.Linear(cfg.hidden_size, self.kv_heads * self.dim, bias=cfg.qkv_bias)
-        self.v_proj = nn.Linear(cfg.hidden_size, self.kv_heads * self.dim, bias=cfg.qkv_bias)
+        width = (self.heads + 2 * self.kv_heads) * self.dim
+        self.qkv_proj = nn.Linear(cfg.hidden_size, width, bias=cfg.qkv_bias)
         self.o_proj = nn.Linear(self.heads * self.dim, cfg.hidden_size, bias=False)
 
-    def forward(self, x: Tensor, cos: Tensor, sin: Tensor, b: Batch, k_mem: Tensor, v_mem: Tensor):
+    def forward(self, x: Tensor, cos: Tensor, sin: Tensor, b: Batch, memory: Tensor) -> Tensor:
         B, Q, _ = x.shape
-        q = rotate(self.q_proj(x).view(B, Q, self.heads, self.dim), cos, sin)
-        k = rotate(self.k_proj(x).view(B, Q, self.kv_heads, self.dim), cos, sin)
-        v = self.v_proj(x).view(B, Q, self.kv_heads, self.dim)
+        qkv = self.qkv_proj(x).view(B, Q, -1, self.dim)
+        qk, v = qkv.split((self.heads + self.kv_heads, self.kv_heads), dim=2)
+        q, k = rotate(qk, cos, sin).split((self.heads, self.kv_heads), dim=2)
 
-        k_mem[b.write_block, b.write_offset] = k.flatten(0, 1).index_select(0, b.real)
-        v_mem[b.write_block, b.write_offset] = v.flatten(0, 1).index_select(0, b.real)
-
-        k = gather(k_mem, b.table).transpose(1, 2)  # [B, kv_heads, T, dim]
-        v = gather(v_mem, b.table).transpose(1, 2)
+        kv = torch.cat((k, v), dim=2).flatten(0, 1).index_select(0, b.real)
+        memory[b.write_block, b.write_offset] = kv
+        k, v = gather(memory, b.table).transpose(1, 2).chunk(2, dim=1)  # [B, kv_heads, T, dim]
 
         # Query heads in one group read the same keys and values, so line them up as extra query
         # rows instead of copying K and V once per head.
@@ -159,8 +163,8 @@ class Layer(nn.Module):
         self.input_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
         self.post_attention_layernorm = RMSNorm(cfg.hidden_size, cfg.rms_norm_eps)
 
-    def forward(self, x, cos, sin, b, k_mem, v_mem):
-        x = x + self.self_attn(self.input_layernorm(x), cos, sin, b, k_mem, v_mem)
+    def forward(self, x: Tensor, cos: Tensor, sin: Tensor, b: Batch, memory: Tensor) -> Tensor:
+        x = x + self.self_attn(self.input_layernorm(x), cos, sin, b, memory)
         return x + self.mlp(self.post_attention_layernorm(x))
 
 
@@ -193,8 +197,10 @@ class Transformer(nn.Module):
         d = self.cfg.head_dim
         steps = torch.arange(0, d, 2, dtype=torch.float32, device=positions.device) / d
         angle = positions[..., None].float() * (1.0 / self.cfg.rope_theta**steps)
-        angle = torch.cat((angle, angle), dim=-1)[:, :, None]  # [B, Q, 1, dim]
-        return angle.cos().to(self.dtype), angle.sin().to(self.dtype)
+        cos, sin = angle.cos(), angle.sin()
+        cos = torch.cat((cos, cos), dim=-1)[:, :, None]  # [B, Q, 1, dim]
+        sin = torch.cat((-sin, sin), dim=-1)[:, :, None]
+        return cos.to(self.dtype), sin.to(self.dtype)
 
     @torch.inference_mode()
     def forward(self, rows: Seq[Row], store: KVStore) -> Tensor:
@@ -203,13 +209,13 @@ class Transformer(nn.Module):
         Returns logits as ``[n, vocab]``: one line per row, or one per fed token for rows that
         asked for ``all_logits``, in order.
         """
-        block_size = store.k[0].shape[1]
+        block_size = store.kv[0].shape[1]
         group = self.cfg.num_heads // self.cfg.num_kv_heads
-        b = Batch.build(rows, block_size, group, self.device)
+        b = Batch.build(rows, block_size, group, self.dtype, self.device)
         cos, sin = self.rope(b.positions)
         x = self.model.embed_tokens(b.tokens)
-        for layer, k_mem, v_mem in zip(self.model.layers, store.k, store.v):
-            x = layer(x, cos, sin, b, k_mem, v_mem)
+        for layer, memory in zip(self.model.layers, store.kv):
+            x = layer(x, cos, sin, b, memory)
         return self.lm_head(self.model.norm(x[b.pick_row, b.pick_col]))
 
     @classmethod
@@ -229,6 +235,11 @@ class Transformer(nn.Module):
         for f in files:
             state.update(load_file(path / f, device=str(device)))
         state = {k: v.to(dtype) for k, v in state.items()}
+        for n in range(model.cfg.num_layers):
+            attention = f"model.layers.{n}.self_attn."
+            for kind in ("weight", "bias") if model.cfg.qkv_bias else ("weight",):
+                parts = [state.pop(f"{attention}{name}_proj.{kind}") for name in "qkv"]
+                state[f"{attention}qkv_proj.{kind}"] = torch.cat(parts)
         if model.cfg.tie_embeddings:
             state["lm_head.weight"] = state["model.embed_tokens.weight"]
         model.load_state_dict(state, assign=True)

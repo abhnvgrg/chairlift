@@ -129,13 +129,16 @@ class BlockPool:
 
 
 class KVStore:
-    """Keys and values for every block: ``[layer][block, offset, kv_head, head_dim]``."""
+    """Keys and values for every block: ``kv[layer][block, offset, head, head_dim]``.
+
+    The first half of the heads are keys and the second half values. They are always written and
+    read together, so they share a tensor.
+    """
 
     def __init__(self, cfg: ModelConfig, pool: BlockPool, dtype: torch.dtype, device: torch.device):
-        shape = (pool.num_blocks, pool.block_size, cfg.num_kv_heads, cfg.head_dim)
-        self.k = [torch.zeros(shape, dtype=dtype, device=device) for _ in range(cfg.num_layers)]
-        self.v = [torch.zeros(shape, dtype=dtype, device=device) for _ in range(cfg.num_layers)]
+        shape = (pool.num_blocks, pool.block_size, 2 * cfg.num_kv_heads, cfg.head_dim)
+        self.kv = [torch.zeros(shape, dtype=dtype, device=device) for _ in range(cfg.num_layers)]
 
     @property
     def nbytes(self) -> int:
-        return sum(t.numel() * t.element_size() for t in self.k + self.v)
+        return sum(t.numel() * t.element_size() for t in self.kv)
