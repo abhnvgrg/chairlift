@@ -228,6 +228,6 @@ def test_reading_a_prompt_in_pieces_uses_no_random_numbers(chaotic, budget):
 def test_runs_in_half_precision_too(loops):
     model = type(loops.ours).from_dir(loops.path, dtype=torch.bfloat16)
     engine = Engine(model)
-    assert engine.store.k[0].dtype == torch.bfloat16
+    assert engine.store.kv[0].dtype == torch.bfloat16
     [got] = engine.generate([[1, 2, 3]], SamplingParams(max_tokens=8))
     assert len(got) == 8
