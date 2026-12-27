@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence as Seq
 from dataclasses import dataclass, field
+from itertools import accumulate, islice
 
 import torch
 from torch import Tensor
@@ -34,24 +36,38 @@ class SamplingParams:
         return self.temperature == 0
 
 
-def distribution(logits: Tensor, p: SamplingParams) -> Tensor:
-    """The probabilities a token is drawn from after temperature, top-k and top-p."""
-    logits = logits.double() / p.temperature
-    if 0 < p.top_k < logits.shape[-1]:
-        floor = logits.topk(p.top_k).values[-1]
-        logits = logits.masked_fill(logits < floor, float("-inf"))
-    probs = logits.softmax(-1)
-    if p.top_p < 1:
-        ranked, order = probs.sort(descending=True)
-        # Keep a token if the ones ranked above it do not reach top_p yet.
-        keep = ranked.cumsum(-1) - ranked < p.top_p
-        probs = torch.zeros_like(probs).scatter_(-1, order, ranked * keep)
-        probs /= probs.sum()
-    return probs
+def distribution(logits: Tensor, params: Seq[SamplingParams]) -> Tensor:
+    """The probabilities each token is drawn from after temperature, top-k and top-p.
+
+    One line per draw, each with its own settings, so that a whole batch is one sort on the GPU.
+    """
+
+    def column(values: list[float]) -> Tensor:
+        return torch.tensor(values, dtype=torch.float64, device=logits.device)[:, None]
+
+    logits = logits.double() / column([p.temperature for p in params])
+    if all(p.top_k == 0 and p.top_p == 1 for p in params):
+        return logits.softmax(-1)
+    ranked, order = logits.sort(descending=True)
+    place = torch.arange(logits.shape[-1], device=logits.device)
+    ranked = ranked.masked_fill(place >= column([p.top_k or math.inf for p in params]), -math.inf)
+    probs = ranked.softmax(-1)
+    # Keep a token if the ones ranked above it do not reach top_p yet.
+    above = probs.cumsum(-1) - probs
+    keep = above < column([p.top_p if p.top_p < 1 else math.inf for p in params])
+    probs = torch.zeros_like(probs).scatter_(-1, order, probs * keep)
+    return probs / probs.sum(-1, keepdim=True)
 
 
-def draw(probs: Tensor, rng: torch.Generator | None) -> int:
-    return int(torch.multinomial(probs, 1, generator=rng))
+def uniform(rng: torch.Generator | None) -> float:
+    return torch.rand((), generator=rng, dtype=torch.float64).item()
+
+
+def draw(weights: Tensor, at: list[float]) -> list[int]:
+    """One token per line: the first whose running total passes ``at``, a number from 0 to 1."""
+    total = weights.cumsum(-1)
+    goal = torch.tensor(at, dtype=total.dtype, device=total.device)[:, None] * total[:, -1:]
+    return torch.searchsorted(total, goal, right=True).squeeze(-1).tolist()
 
 
 def accept_greedy(best: Seq[int], draft: Seq[int]) -> list[int]:
@@ -67,25 +83,35 @@ def accept_greedy(best: Seq[int], draft: Seq[int]) -> list[int]:
 
 
 def accept_sampled(
-    logits: Tensor, draft: Seq[int], p: SamplingParams, rng: torch.Generator | None
-) -> list[int]:
-    """The same for sampling, without changing the distribution that tokens are drawn from.
+    logits: Tensor,
+    drafts: Seq[Seq[int]],
+    params: Seq[SamplingParams],
+    rngs: Seq[torch.Generator | None],
+) -> list[list[int]]:
+    """The same for sampling, for several requests at once. Drafting does not change the odds.
 
     A draft from a lookup is a distribution with all its mass on one token d. Speculative sampling
     (Leviathan et al. 2023) then says: keep d with probability p(d), otherwise draw from p with d
     removed. The two cases together give exactly p.
+
+    ``logits`` holds each request's lines one after another, one more than it has drafted tokens.
+    Random numbers come from the request's own generator, so the rest of the batch has no say.
     """
-    out: list[int] = []
-    for line, d in zip(logits, draft):
-        probs = distribution(line, p)
-        if torch.rand((), generator=rng).item() < probs[d].item():
-            out.append(d)
-            continue
-        probs[d] = 0
-        out.append(draw(probs / probs.sum(), rng))
-        return out
-    out.append(draw(distribution(logits[len(draft)], p), rng))
-    return out
+    starts = [0, *accumulate(len(d) + 1 for d in drafts)]
+    probs = distribution(logits, [p for p, d in zip(params, drafts) for _ in range(len(d) + 1)])
+    kept = [0] * len(drafts)
+    if any(drafts):
+        lines = [start + i for start, d in zip(starts, drafts) for i in range(len(d))]
+        odds = iter(probs[lines, [token for d in drafts for token in d]].tolist())
+        for n, (draft, rng) in enumerate(zip(drafts, rngs)):
+            chances = list(islice(odds, len(draft)))
+            while kept[n] < len(draft) and uniform(rng) < chances[kept[n]]:
+                kept[n] += 1
+            if kept[n] < len(draft):
+                probs[starts[n] + kept[n], draft[kept[n]]] = 0
+    last = [start + k for start, k in zip(starts, kept)]
+    new = draw(probs[last], [uniform(rng) for rng in rngs])
+    return [[*draft[:k], token] for draft, k, token in zip(drafts, kept, new)]
 
 
 class NgramDrafter:

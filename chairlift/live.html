@@ -372,6 +372,8 @@ const target = (e) => {
   if (bar) return { n: +bar.dataset.n };
   const cell = e.target.closest?.("#cache .cell");
   if (cell) return { block: +cell.dataset.i };
+  const row = e.target.closest?.("#answers li[data-n]");
+  if (row) return { n: +row.dataset.n };
   return null;
 };
 document.addEventListener("pointerover", (e) => {
@@ -417,7 +419,7 @@ function entry(text, stop) {
       if (data.error) return this.end(`${data.error.message}.`, true);
       if (first === null) {
         first = seconds() - start;
-        n.textContent = data.id.split("-")[2];
+        n.textContent = row.dataset.n = data.id.split("-")[2];
         mine.add(+n.textContent);
         times.textContent = `First token after ${first.toFixed(2)} s`;
       }

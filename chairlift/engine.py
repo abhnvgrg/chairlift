@@ -101,13 +101,8 @@ class Engine:
                 Row([seq.tokens[-1], *draft], seq.computed, seq.blocks, all_logits=True)
                 for seq, draft in plan.decode
             ]
-            logits = self.model(rows, self.store)
-            best = logits.argmax(-1).tolist()
-            at = 0
-            for seq, draft in plan.decode:
-                end = at + len(draft) + 1
-                new = self._choose(seq, logits[at:end], best[at:end], draft)
-                at = end
+            chosen = self._choose(self.model(rows, self.store), plan.decode)
+            for (seq, draft), new in zip(plan.decode, chosen):
                 self.stats.drafted_tokens += len(draft)
                 self.stats.accepted_tokens += len(new) - 1
                 # Fed: the previous token plus the drafts. Valid: the previous token plus the
@@ -121,22 +116,49 @@ class Engine:
                 for seq, n in plan.prefill
             ]
             logits = self.model(rows, self.store)
-            best = logits.argmax(-1).tolist()
+            done = []
             for i, (seq, n) in enumerate(plan.prefill):
                 seq.computed += n
                 if seq.remaining:
                     self._publish(seq)
-                    continue
-                new = self._choose(seq, logits[i : i + 1], best[i : i + 1])
-                out.append(self._emit(seq, new))
+                else:
+                    done.append((i, seq))
+            if done:
+                chosen = self._choose(logits[[i for i, _ in done]], [(seq, []) for _, seq in done])
+                out += [self._emit(seq, new) for (_, seq), new in zip(done, chosen)]
         return out
 
     def _choose(
-        self, seq: Sequence, logits: torch.Tensor, best: list[int], draft: Seq[int] = ()
-    ) -> list[int]:
-        if seq.params.greedy:
-            return accept_greedy(best, draft)
-        return accept_sampled(logits.cpu(), draft, seq.params, seq.rng)
+        self, logits: torch.Tensor, who: Seq[tuple[Sequence, list[int]]]
+    ) -> list[list[int]]:
+        """New tokens for each sequence: the drafted ones that hold up, and one more.
+
+        ``logits`` has a line for every token that was fed, sequence after sequence.
+        """
+        new: list[list[int]] = [[] for _ in who]
+        lines, at = [], 0
+        for _, draft in who:
+            lines.append(range(at, at + len(draft) + 1))
+            at += len(draft) + 1
+
+        greedy = [i for i, (seq, _) in enumerate(who) if seq.params.greedy]
+        if greedy:
+            best = logits.argmax(-1).tolist()
+            for i in greedy:
+                new[i] = accept_greedy([best[n] for n in lines[i]], who[i][1])
+
+        sampled = [i for i, (seq, _) in enumerate(who) if not seq.params.greedy]
+        if sampled:
+            seqs, drafts = zip(*[who[i] for i in sampled])
+            picked = accept_sampled(
+                logits[[n for i in sampled for n in lines[i]]],
+                drafts,
+                [seq.params for seq in seqs],
+                [seq.rng for seq in seqs],
+            )
+            for i, tokens in zip(sampled, picked):
+                new[i] = tokens
+        return new
 
     def _emit(self, seq: Sequence, new: list[int]) -> Output:
         stops = seq.params.stop_token_ids
