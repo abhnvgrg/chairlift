@@ -173,7 +173,7 @@ def timed(f, device: torch.device, times: int) -> float:
 
 def copy_blocks(store: KVStore, table: torch.Tensor) -> None:
     """The gathering part of one forward pass and nothing else."""
-    for memory in store.k + store.v:
+    for memory in store.kv:
         gather(memory, table)
 
 
