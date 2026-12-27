@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 
 import torch
+from torch.autograd import DeviceType
+from torch.profiler import ProfilerActivity, profile
 
 from benchmarks.common import (
     Job,
@@ -171,6 +173,17 @@ def timed(f, device: torch.device, times: int) -> float:
     return statistics.median(took)
 
 
+def writers(model: Transformer, batch: int, context: int) -> tuple[list[Row], KVStore]:
+    """A batch in the middle of its answers, with cache blocks scattered all over the memory."""
+    size = 16
+    each = context // size + 1
+    pool = BlockPool(batch * each, size)
+    blocks = pool.allocate(pool.num_blocks)
+    random.Random(0).shuffle(blocks)
+    rows = [Row([5], context, blocks[i * each : (i + 1) * each]) for i in range(batch)]
+    return rows, KVStore(model.cfg, pool, model.dtype, model.device)
+
+
 def copy_blocks(store: KVStore, table: torch.Tensor) -> None:
     """The gathering part of one forward pass and nothing else."""
     for memory in store.kv:
@@ -180,14 +193,9 @@ def copy_blocks(store: KVStore, table: torch.Tensor) -> None:
 def paging(model: Transformer, load: Load) -> dict:
     """What does gathering scattered blocks cost, as a share of one decoding step?"""
     out = {}
-    size, device, times = 16, model.device, 8 * load.repeat
+    device, times = model.device, 8 * load.repeat
     for batch, context in ((1, 128), (8, 128), (8, 512), (8, 1024), (16, 512)):
-        each = context // size + 1
-        pool = BlockPool(batch * each, size)
-        store = KVStore(model.cfg, pool, model.dtype, device)
-        blocks = pool.allocate(pool.num_blocks)
-        random.Random(0).shuffle(blocks)
-        rows = [Row([5], context, blocks[i * each : (i + 1) * each]) for i in range(batch)]
+        rows, store = writers(model, batch, context)
         table = torch.tensor([row.blocks for row in rows], device=device)
         step = timed(partial(model, rows, store), device, times)
         copies = timed(partial(copy_blocks, store, table), device, times)
@@ -199,12 +207,35 @@ def paging(model: Transformer, load: Load) -> dict:
     return out
 
 
+def operations(model: Transformer, load: Load) -> dict:
+    """How many operations does one decoding step start on the GPU, and how long is it busy?"""
+    if model.device.type != "cuda":
+        return {}
+    out = {}
+    for batch in (1, load.seats):
+        step = partial(model, *writers(model, batch, 512))
+        took = timed(step, model.device, 8 * load.repeat)
+        with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA]) as trace:
+            for _ in range(10):
+                step()
+            torch.cuda.synchronize()
+        started = sum(e.name == "cudaLaunchKernel" for e in trace.events())
+        busy = sum(e.device_time for e in trace.events() if e.device_type == DeviceType.CUDA)
+        out[f"batch {batch}, context 512"] = {
+            "operations": round(started / 10),
+            "step_ms": round(took, 1),
+            "gpu_busy_ms": round(busy / 10 / 1000, 1),
+        }
+    return out
+
+
 BENCHMARKS = {
     "batching": batching,
     "load_curve": load_curve,
     "prefix": prefix,
     "chunking": chunking,
     "paging": paging,
+    "operations": operations,
 }
 
 
@@ -237,6 +268,9 @@ def main() -> None:
         f = BENCHMARKS[name]
         print(f"\n{name}: {f.__doc__}")
         results = f(model, amount)
+        if not results:
+            print("needs a GPU")
+            continue
         if name != "load_curve":
             print(as_table(results))
         about = {**machine(model), "model": args.model or "random weights"}
