@@ -216,6 +216,15 @@ def test_a_seed_gives_the_same_answer_whoever_else_is_there(chaotic):
     assert together[0] == alone[0]
 
 
+@pytest.mark.parametrize("budget", [8, 9, 13, 50])
+def test_reading_a_prompt_in_pieces_uses_no_random_numbers(chaotic, budget):
+    prompt = random_prompt(random.Random(3)) * 6
+    params = SamplingParams(max_tokens=20, temperature=1.0, seed=7)
+    [whole] = Engine(chaotic.ours).generate([prompt], params)
+    [pieces] = Engine(chaotic.ours, max_batch=4, max_step_tokens=budget).generate([prompt], params)
+    assert pieces == whole
+
+
 def test_runs_in_half_precision_too(loops):
     model = type(loops.ours).from_dir(loops.path, dtype=torch.bfloat16)
     engine = Engine(model)
