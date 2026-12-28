@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" role="img" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"><title>Wait for the first token as traffic grows</title>
+<rect x="0.0" y="0.0" width="880.0" height="380.0" rx="10" fill="#e6eedd" stroke="none"/>
+<text x="24.0" y="38.0" font-size="19" fill="#1d2b24" font-weight="700" text-anchor="start">Wait for the first token as traffic grows</text>
+<text x="24.0" y="60.0" font-size="14" fill="#4a5c51" font-weight="400" text-anchor="start">Seconds that 95 of 100 requests stay under</text>
+<rect x="58.0" y="84.0" width="646.0" height="234.0" rx="0" fill="#f0f5e9" stroke="none"/>
+<line x1="58.0" y1="318.0" x2="704.0" y2="318.0" stroke="#a9c3a5"/>
+<text x="48.0" y="322.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">0</text>
+<line x1="58.0" y1="279.0" x2="704.0" y2="279.0" stroke="#a9c3a5"/>
+<text x="48.0" y="283.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">1</text>
+<line x1="58.0" y1="240.0" x2="704.0" y2="240.0" stroke="#a9c3a5"/>
+<text x="48.0" y="244.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">2</text>
+<line x1="58.0" y1="201.0" x2="704.0" y2="201.0" stroke="#a9c3a5"/>
+<text x="48.0" y="205.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">3</text>
+<line x1="58.0" y1="162.0" x2="704.0" y2="162.0" stroke="#a9c3a5"/>
+<text x="48.0" y="166.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">4</text>
+<line x1="58.0" y1="123.0" x2="704.0" y2="123.0" stroke="#a9c3a5"/>
+<text x="48.0" y="127.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">5</text>
+<line x1="58.0" y1="84.0" x2="704.0" y2="84.0" stroke="#a9c3a5"/>
+<text x="48.0" y="88.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="end">6</text>
+<text x="88.0" y="338.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="middle">1</text>
+<text x="234.5" y="338.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="middle">2</text>
+<text x="381.0" y="338.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="middle">4</text>
+<text x="527.5" y="338.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="middle">8</text>
+<text x="674.0" y="338.0" font-size="12" fill="#4a5c51" font-weight="400" text-anchor="middle">16</text>
+<text x="381.0" y="362.0" font-size="13" fill="#4a5c51" font-weight="400" text-anchor="middle">Requests per second</text>
+<polyline points="88.0,125.4 93.9,84.0" fill="none" stroke="#a86a1c" stroke-width="2.5"/>
+<circle cx="88.0" cy="125.4" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#a86a1c"/>
+<text x="107.9" y="100.0" font-size="14" fill="#a86a1c" font-weight="600" text-anchor="start">One at a time</text>
+<text x="107.9" y="116.0" font-size="13" fill="#4a5c51" font-weight="400" text-anchor="start">31 s at 2 a second, 82 s at 16</text>
+<polyline points="88.0,238.4 234.5,210.3 381.0,210.0 527.5,185.8 674.0,125.0" fill="none" stroke="#1f8a70" stroke-width="2.5"/>
+<circle cx="88.0" cy="238.4" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#1f8a70"/>
+<circle cx="234.5" cy="210.3" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#1f8a70"/>
+<circle cx="381.0" cy="210.0" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#1f8a70"/>
+<circle cx="527.5" cy="185.8" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#1f8a70"/>
+<circle cx="674.0" cy="125.0" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#1f8a70"/>
+<text x="714.0" y="125.0" font-size="14" fill="#1f8a70" font-weight="600" text-anchor="start">Fixed batches of 32</text>
+<text x="714.0" y="143.0" font-size="13" fill="#4a5c51" font-weight="400" text-anchor="start">4.9 s</text>
+<polyline points="88.0,315.5 234.5,315.6 381.0,315.5 527.5,315.2 674.0,315.4" fill="none" stroke="#2458b8" stroke-width="2.5"/>
+<circle cx="88.0" cy="315.5" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#2458b8"/>
+<circle cx="234.5" cy="315.6" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#2458b8"/>
+<circle cx="381.0" cy="315.5" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#2458b8"/>
+<circle cx="527.5" cy="315.2" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#2458b8"/>
+<circle cx="674.0" cy="315.4" r="4.5" stroke="#f0f5e9" stroke-width="2" fill="#2458b8"/>
+<text x="714.0" y="315.4" font-size="14" fill="#2458b8" font-weight="600" text-anchor="start">Continuous batching</text>
+<text x="714.0" y="333.4" font-size="13" fill="#4a5c51" font-weight="400" text-anchor="start">0.07 s</text>
+</svg>

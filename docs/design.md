@@ -1,17 +1,19 @@
 # How Chairlift works
 
 A language model writes one token at a time, and every token is a full pass through the network.
-A GPU or CPU can do that pass for many people at once for little more than the cost of one. So a
-server's job is mostly bookkeeping: keep the batch full, never compute the same thing twice, and
-never let one person's request hold up everyone else's.
+A GPU can do that pass for many people at once for little more than the cost of one: here, 15.7 ms for
+one person and 16.7 ms for sixteen. So a server's job is mostly bookkeeping: keep the batch full, never
+compute the same thing twice, and never let one person's request hold up everyone else's.
 
-This page explains how each part does that, and where it stops short of a production server.
+This page explains how each part does that, and where it stops short of a production server. All
+times were measured on a Tesla T4 with Qwen2.5-0.5B in half precision, unless it says otherwise.
 
 - [One step](#one-step)
 - [Who rides next](#who-rides-next)
 - [The cache is cut into blocks](#the-cache-is-cut-into-blocks)
 - [Prompts that start the same way](#prompts-that-start-the-same-way)
 - [What paging costs](#what-paging-costs)
+- [Where the time goes on a GPU](#where-the-time-goes-on-a-gpu)
 - [Running out of room](#running-out-of-room)
 - [Guessing ahead](#guessing-ahead)
 - [The HTTP side](#the-http-side)
@@ -34,6 +36,10 @@ step 1. That is all continuous batching is. The older way, static batching, wait
 batch has finished before anyone new gets on. `Engine(gang=True)` does it that way, so the
 benchmarks can compare the two.
 
+The difference is largest while requests keep coming. At 16 a second, 95 out of 100 got their first
+token within 0.07 seconds. With fixed batches of the same size it took up to 4.9 seconds, because
+whoever arrives just after a batch has started waits for all of it.
+
 ## Who rides next
 
 Each step has a token budget (`max_step_tokens`, 256 by default). The scheduler spends it in this
@@ -44,11 +50,18 @@ order:
 2. **Prompts that are partly read.** They get the next piece, as large as the budget allows.
 3. **The line.** As long as there is budget, a free seat and enough memory, the next request gets on.
 
-Rule 1 before rule 2 is the important part. Reading a 1,500-token prompt in one go takes about two
-seconds on the test CPU, and in those two seconds nobody else gets a token. Cut into pieces, the
-prompt takes a little longer, and the readers barely notice. The smaller the pieces, the smoother
-the reading and the longer the wait for the person who sent the document. There is no setting that
-is best for both. `benchmarks/` has the numbers.
+Rule 1 before rule 2 is the important part. Say four people are reading along, with a new token every
+16 ms, when somebody pastes a document of 1,500 tokens:
+
+| | Longest pause for the four readers | Wait for the document's first token |
+| --- | --- | --- |
+| Read in one go | 106 ms | 121 ms |
+| In pieces of up to 256 tokens | 37 ms | 206 ms |
+| In pieces of up to 64 tokens | 49 ms | 868 ms |
+
+Pieces keep the reading smooth and make the document wait. Very small ones only make it wait: a step
+costs the GPU about the same with 64 new tokens in it as with 256. The slower the machine, the more this
+matters. On two CPU cores the document froze everybody for two seconds, and in pieces for 0.4.
 
 The budget must be larger than the number of seats. Otherwise a full batch of writers would use all
 of it and no prompt would ever be read, so the scheduler refuses that configuration.
@@ -91,6 +104,9 @@ The details that matter:
 - **SHA-256, not Python's `hash`.** With a weak hash, someone could craft a prompt that lands on
   another user's block.
 
+With 20 requests that start with the same 512 tokens, 89% of all prompt tokens came out of the cache,
+and the median wait for the first token went from 69 to 20 ms.
+
 One consequence for a shared server: a fast first token tells you that somebody recently sent the
 same beginning. Chairlift does not hide that. vLLM can mix a secret salt into the hash, so that only
 requests with the same salt share blocks.
@@ -103,19 +119,58 @@ paging without writing a custom kernel. Measured with `python -m benchmarks.run 
 
 | Sequences | Tokens each | One step | Copying | Share |
 | --- | --- | --- | --- | --- |
-| 1 | 128 | 28 ms | 0.5 ms | 2% |
-| 8 | 128 | 59 ms | 1.4 ms | 2% |
-| 8 | 512 | 74 ms | 10.8 ms | 15% |
-| 8 | 1,024 | 92 ms | 21.9 ms | 24% |
-| 16 | 512 | 99 ms | 21.7 ms | 22% |
+| 1 | 128 | 15.7 ms | 0.4 ms | 3% |
+| 8 | 128 | 16.5 ms | 0.6 ms | 3% |
+| 8 | 512 | 16.6 ms | 0.6 ms | 3% |
+| 8 | 1,024 | 16.8 ms | 1.0 ms | 6% |
+| 16 | 512 | 16.7 ms | 1.0 ms | 6% |
 
-It is close to free for short contexts and about a quarter of the step for long ones, because the
-copy grows with the length of the text while the rest of the step mostly does not. vLLM avoids it
-with attention kernels that read through the block table directly.
+A GPU has memory bandwidth to spare, so it is cheap there. A CPU has not: with 8 sequences of 1,024
+tokens the copy was about a quarter of the step, because it grows with the length of the text while
+the rest of the step mostly does not. Production servers use attention kernels that read through the
+block table directly.
 
 Two things keep the copy down. `index_select` on whole blocks is about twice as fast as indexing with
 a table. And grouped-query heads do not get their own copies of keys and values: the query heads of
 a group are laid out as extra query rows against one shared set.
+
+## Where the time goes on a GPU
+
+In the first version, a step with 32 writers took 29 ms, and a step with one writer took 27. When 32
+times the work costs almost nothing extra, the GPU is not the slow part. The profiler said the same:
+one step started 892 operations, and the GPU needed 11 ms to do all of them. The rest of the time it
+waited for the next one, because starting an operation from PyTorch costs the CPU tens of microseconds,
+however small the operation is.
+
+So the way to go faster was to do the same work in fewer pieces:
+
+- Queries, keys and values come out of one matrix instead of three.
+- Keys and values share one cache tensor, with one write and one read per layer instead of two.
+- Queries and keys are rotated together, and the sign of the sine is part of the table.
+- The attention mask holds numbers from the start. Given a mask of true and false, PyTorch converts it
+  again in every layer.
+- When every row has exactly one token there is no padding, so nothing has to be filtered out.
+- Sampling is one sort for the whole batch on the GPU. It used to be one sort per request on the CPU, and
+  with a vocabulary of 152,000 tokens that took longer than the model.
+
+That left 537 operations and 21 ms a step, and the 256 questions below went from 26 to 21 seconds.
+Compiling the layers with `torch.compile` was tried too, and was not faster. `python -m benchmarks.run
+operations` counts them.
+
+| 256 questions, 32 at a time | Time | Tokens per second |
+| --- | --- | --- |
+| Hugging Face transformers | 104.5 s | 187 |
+| Chairlift | 20.7 s | 944 |
+| vLLM | 10.7 s | 1,832 |
+
+The questions are from databricks-dolly-15k, every answer gets as many tokens as the reference answer
+has, and `benchmarks/compare.py` runs all three. Transformers gets fixed batches in the order the
+questions came, so most seats sit empty while the longest answer of a batch is written.
+
+vLLM is still twice as fast. Two reasons are easy to see from here. A step that lets somebody on runs
+the model twice, once for the writers and once for the new prompt, and vLLM can do both in one pass. And
+Chairlift starts to plan the next step only when the last one is done, so the GPU has nothing to do in
+between.
 
 ## Running out of room
 
@@ -148,6 +203,18 @@ together with the current token: one pass instead of one per token.
 This helps when the answer repeats its input: extracting fields, summarizing, editing code. When
 nothing matches there is no guess and the step is an ordinary one. Guesses only use blocks that are
 free anyway, so nobody is sent back to make room for one.
+
+Measured on 64 questions that come with a text to read, one run each:
+
+| Guesses per step | One seat | Eight seats | Guesses kept |
+| --- | --- | --- | --- |
+| none | 107 s | 16.6 s | |
+| up to 2 | 76 s | 12.8 s | 59% |
+| up to 4 | 68 s | 12.2 s | 45% |
+| up to 8 | 64 s | 11.1 s | 30% |
+
+Most of the gain comes from the first two guesses. Later ones are often wrong, but on a GPU a wrong
+guess costs little, because a pass with a few more tokens in it takes about as long.
 
 ## The HTTP side
 
@@ -186,15 +253,13 @@ almost equally likely. That is true of every server that batches.
 
 ## What a production server does that this one does not
 
+- **Prompts in the same pass as writers.** Here they take a second forward pass in the same step.
+- **Planning ahead.** The next step can be prepared while the GPU is still busy with this one.
 - **Attention kernels that read blocks in place**, instead of copying them together first.
-- **Prompts in the same batch as writers.** Here they take a second forward pass in the same step.
 - **More than one device.** There is no tensor or pipeline parallelism.
 - **Quantized weights**, and models other than Llama and Qwen2 with standard rotary embeddings.
 - **Fairness.** The line is first come, first served. Nothing stops one user from filling it, apart
   from `--max-requests`.
-
-It has been measured on a CPU only. `--device cuda` moves the model and the cache to a GPU, but nobody
-has tuned or timed that yet.
 
 ## Reading list
 
