@@ -1,0 +1,41 @@
+{
+  "question": "Four people are reading along when somebody pastes a 1500-token document.",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "load": {
+    "repeat": 3,
+    "seats": 32,
+    "requests": 128,
+    "rates": [
+      1.0,
+      2.0,
+      4.0,
+      8.0,
+      16.0
+    ]
+  },
+  "results": {
+    "whole prompt at once": {
+      "longest_pause_for_readers": 0.1063,
+      "typical_gap_for_readers": 0.0162,
+      "wait_for_the_document": 0.1207
+    },
+    "chunks of up to 256": {
+      "longest_pause_for_readers": 0.0373,
+      "typical_gap_for_readers": 0.016,
+      "wait_for_the_document": 0.2062
+    },
+    "chunks of up to 64": {
+      "longest_pause_for_readers": 0.0492,
+      "typical_gap_for_readers": 0.0167,
+      "wait_for_the_document": 0.8679
+    }
+  }
+}

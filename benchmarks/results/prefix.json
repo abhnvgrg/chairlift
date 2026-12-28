@@ -1,0 +1,48 @@
+{
+  "question": "Every request starts with the same 512-token instructions, then asks something short.",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "load": {
+    "repeat": 3,
+    "seats": 32,
+    "requests": 128,
+    "rates": [
+      1.0,
+      2.0,
+      4.0,
+      8.0,
+      16.0
+    ]
+  },
+  "results": {
+    "without prefix cache": {
+      "seconds": 28.97,
+      "output_tokens_per_second": 11.0,
+      "ttft_p50": 0.069,
+      "ttft_p95": 0.152,
+      "gap_p50": 0.0169,
+      "gap_p99": 0.0458,
+      "gap_max": 0.0546,
+      "finished_mean": 0.36,
+      "prompt_tokens_reused": 0.0
+    },
+    "with prefix cache": {
+      "seconds": 28.93,
+      "output_tokens_per_second": 11.1,
+      "ttft_p50": 0.02,
+      "ttft_p95": 0.066,
+      "gap_p50": 0.0164,
+      "gap_p99": 0.0333,
+      "gap_max": 0.0356,
+      "finished_mean": 0.29,
+      "prompt_tokens_reused": 0.8941
+    }
+  }
+}

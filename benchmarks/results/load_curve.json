@@ -1,0 +1,122 @@
+{
+  "question": "Requests arrive at random moments. How long do people wait as it gets busier?",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "load": {
+    "repeat": 3,
+    "seats": 32,
+    "requests": 128,
+    "rates": [
+      1.0,
+      2.0,
+      4.0,
+      8.0,
+      16.0
+    ]
+  },
+  "results": {
+    "one at a time": {
+      "1.0": {
+        "ttft_p50": 1.022,
+        "ttft_p95": 4.938,
+        "gap_p95": 0.0237,
+        "first_token_within_1s": 0.492
+      },
+      "2.0": {
+        "ttft_p50": 11.615,
+        "ttft_p95": 31.345,
+        "gap_p95": 0.0237,
+        "first_token_within_1s": 0.104
+      },
+      "4.0": {
+        "ttft_p50": 26.452,
+        "ttft_p95": 58.945,
+        "gap_p95": 0.0236,
+        "first_token_within_1s": 0.029
+      },
+      "8.0": {
+        "ttft_p50": 34.184,
+        "ttft_p95": 74.547,
+        "gap_p95": 0.0236,
+        "first_token_within_1s": 0.021
+      },
+      "16.0": {
+        "ttft_p50": 38.594,
+        "ttft_p95": 81.868,
+        "gap_p95": 0.0235,
+        "first_token_within_1s": 0.018
+      }
+    },
+    "static batches of 32": {
+      "1.0": {
+        "ttft_p50": 0.177,
+        "ttft_p95": 2.042,
+        "gap_p95": 0.0247,
+        "first_token_within_1s": 0.826
+      },
+      "2.0": {
+        "ttft_p50": 0.6,
+        "ttft_p95": 2.761,
+        "gap_p95": 0.0253,
+        "first_token_within_1s": 0.654
+      },
+      "4.0": {
+        "ttft_p50": 0.876,
+        "ttft_p95": 2.77,
+        "gap_p95": 0.0262,
+        "first_token_within_1s": 0.544
+      },
+      "8.0": {
+        "ttft_p50": 1.407,
+        "ttft_p95": 3.391,
+        "gap_p95": 0.0253,
+        "first_token_within_1s": 0.362
+      },
+      "16.0": {
+        "ttft_p50": 1.573,
+        "ttft_p95": 4.948,
+        "gap_p95": 0.0257,
+        "first_token_within_1s": 0.305
+      }
+    },
+    "continuous, up to 32": {
+      "1.0": {
+        "ttft_p50": 0.035,
+        "ttft_p95": 0.063,
+        "gap_p95": 0.0257,
+        "first_token_within_1s": 1.0
+      },
+      "2.0": {
+        "ttft_p50": 0.041,
+        "ttft_p95": 0.062,
+        "gap_p95": 0.0266,
+        "first_token_within_1s": 1.0
+      },
+      "4.0": {
+        "ttft_p50": 0.045,
+        "ttft_p95": 0.065,
+        "gap_p95": 0.033,
+        "first_token_within_1s": 1.0
+      },
+      "8.0": {
+        "ttft_p50": 0.047,
+        "ttft_p95": 0.072,
+        "gap_p95": 0.0361,
+        "first_token_within_1s": 1.0
+      },
+      "16.0": {
+        "ttft_p50": 0.045,
+        "ttft_p95": 0.066,
+        "gap_p95": 0.0358,
+        "first_token_within_1s": 1.0
+      }
+    }
+  }
+}

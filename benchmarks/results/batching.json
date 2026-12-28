@@ -1,0 +1,59 @@
+{
+  "question": "All requests are there at the start. How long until everyone has their answer?",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "load": {
+    "repeat": 3,
+    "seats": 32,
+    "requests": 128,
+    "rates": [
+      1.0,
+      2.0,
+      4.0,
+      8.0,
+      16.0
+    ]
+  },
+  "results": {
+    "one at a time": {
+      "seconds": 111.7,
+      "output_tokens_per_second": 56.8,
+      "ttft_p50": 58.215,
+      "ttft_p95": 106.755,
+      "gap_p50": 0.0163,
+      "gap_p99": 0.0274,
+      "gap_max": 0.0394,
+      "finished_mean": 59.39,
+      "seats_taken": 1.0
+    },
+    "static batches of 32": {
+      "seconds": 14.23,
+      "output_tokens_per_second": 446.1,
+      "ttft_p50": 5.793,
+      "ttft_p95": 11.031,
+      "gap_p50": 0.0175,
+      "gap_p99": 0.029,
+      "gap_max": 0.0382,
+      "finished_mean": 6.63,
+      "seats_taken": 0.3098
+    },
+    "continuous, up to 32": {
+      "seconds": 6.94,
+      "output_tokens_per_second": 914.7,
+      "ttft_p50": 1.58,
+      "ttft_p95": 4.314,
+      "gap_p50": 0.018,
+      "gap_p99": 0.0503,
+      "gap_max": 0.0823,
+      "finished_mean": 2.98,
+      "seats_taken": 0.7152
+    }
+  }
+}

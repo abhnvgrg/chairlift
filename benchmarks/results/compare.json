@@ -1,0 +1,48 @@
+{
+  "transformers, batch 32": {
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "batch": 32,
+    "questions": 256,
+    "prompt_tokens": 29723,
+    "output_tokens": 19532,
+    "seconds": 104.52,
+    "all_runs": [
+      104.52
+    ],
+    "output_tokens_per_second": 186.9
+  },
+  "chairlift, batch 32": {
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "batch": 32,
+    "questions": 256,
+    "prompt_tokens": 29723,
+    "output_tokens": 19532,
+    "seconds": 20.69,
+    "all_runs": [
+      20.15,
+      21.05,
+      20.69
+    ],
+    "output_tokens_per_second": 944.2
+  },
+  "vllm, batch 32": {
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "gpu": "Tesla T4",
+    "torch": "2.14.0+cu130",
+    "batch": 32,
+    "questions": 256,
+    "prompt_tokens": 29723,
+    "output_tokens": 19532,
+    "seconds": 10.66,
+    "all_runs": [
+      10.66,
+      11.33,
+      10.39
+    ],
+    "output_tokens_per_second": 1831.8
+  }
+}
