@@ -219,7 +219,8 @@ def operations(model: Transformer, load: Load) -> dict:
             for _ in range(10):
                 step()
             torch.cuda.synchronize()
-        started = sum(e.name == "cudaLaunchKernel" for e in trace.events())
+        starts = ("cudaLaunchKernel", "cudaMemcpy", "cudaMemset")
+        started = sum(e.name.startswith(starts) for e in trace.events())
         busy = sum(e.device_time for e in trace.events() if e.device_type == DeviceType.CUDA)
         out[f"batch {batch}, context 512"] = {
             "operations": round(started / 10),
