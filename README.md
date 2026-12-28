@@ -30,6 +30,36 @@ curl http://127.0.0.1:8000/v1/chat/completions \
 Any Llama or Qwen2 model from Hugging Face with standard rotary embeddings works, on a CPU or with
 `--device cuda --dtype float16` on a GPU. SmolLM2-135M is tiny, so expect quick answers, not good ones.
 
+## How fast is it?
+
+256 real questions on one Tesla T4, the GPU that Google Colab gives away for free, with Qwen2.5-0.5B in
+half precision and at most 32 questions at a time:
+
+| | Time | Tokens per second |
+| --- | --- | --- |
+| Hugging Face transformers | 104.5 s | 187 |
+| **Chairlift** | **20.7 s** | **944** |
+| vLLM | 10.7 s | 1,832 |
+
+[Where the time goes, and why vLLM is still faster](docs/design.md#where-the-time-goes-on-a-gpu).
+
+What each part is worth on the same GPU:
+
+| Part | What was measured | Without | With |
+| --- | --- | --- | --- |
+| Continuous batching | 128 requests at once, 32 seats: time until all have an answer | 14.2 s in fixed batches, 111.7 s one at a time | 6.9 s |
+| Prefix caching | 512 tokens of shared instructions: median wait for the first token | 69 ms | 20 ms |
+| Prompts in pieces | A 1,500-token document arrives: longest pause for the others | 106 ms | 37 ms |
+| Guessing ahead | 64 questions about a given text, 8 seats: time until all have an answer | 16.6 s | 11.1 s |
+
+When requests keep coming, up to 16 a second, 95 of 100 still see their first token in less than a tenth of a
+second:
+
+![Wait for the first token as traffic grows](docs/load.svg)
+
+[How these were measured, and how to run them](benchmarks/README.md), on your own machine or in
+[a Colab notebook](https://colab.research.google.com/github/abhnvgrg/chairlift/blob/main/benchmarks/gpu.ipynb).
+
 ## How it works
 
 Every step, a scheduler decides who gets to use the model:
@@ -43,7 +73,8 @@ Keys and values live in blocks of 16 tokens that can lie anywhere in memory. A f
 a hash of everything up to that point, so the next prompt that starts the same way finds it and skips
 that part. When memory runs out, the newest request gives up its seat and comes back later.
 
-[docs/design.md](docs/design.md) explains each part, what it costs, and where vLLM does better.
+[docs/design.md](docs/design.md) explains each part, what it costs, and where vLLM does better. Or
+[watch a recorded run](https://abhnvgrg.vercel.app/chairlift/) with 24 questions and eight seats.
 
 | File | What it does |
 | --- | --- |
@@ -67,8 +98,8 @@ pytest -q
 
 ## What it does not do
 
-It is for learning and for small models, not for production. Attention copies cache blocks together
-instead of reading them in place, there is no support for several GPUs or quantized weights, and there is
-no fairness between users beyond first come, first served.
+It is for learning and for small models, not for production. There is no support for several GPUs or
+quantized weights, new prompts take a pass of their own, and there is no fairness between users beyond
+first come, first served.
 
 MIT licensed.
