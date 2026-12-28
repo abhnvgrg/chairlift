@@ -1,0 +1,71 @@
+{
+  "questions": 64,
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "results": {
+    "batch 1, up to 0 guesses": {
+      "seconds": 106.61,
+      "output_tokens": 5738,
+      "output_tokens_per_second": 53.8,
+      "steps": 5771,
+      "guesses_kept": 0.0
+    },
+    "batch 1, up to 2 guesses": {
+      "seconds": 75.55,
+      "output_tokens": 5740,
+      "output_tokens_per_second": 76.0,
+      "steps": 3934,
+      "guesses_kept": 0.584
+    },
+    "batch 1, up to 4 guesses": {
+      "seconds": 67.59,
+      "output_tokens": 5740,
+      "output_tokens_per_second": 84.9,
+      "steps": 3588,
+      "guesses_kept": 0.447
+    },
+    "batch 1, up to 8 guesses": {
+      "seconds": 64.21,
+      "output_tokens": 5740,
+      "output_tokens_per_second": 89.4,
+      "steps": 3376,
+      "guesses_kept": 0.298
+    },
+    "batch 8, up to 0 guesses": {
+      "seconds": 16.62,
+      "output_tokens": 5720,
+      "output_tokens_per_second": 344.1,
+      "steps": 777,
+      "guesses_kept": 0.0
+    },
+    "batch 8, up to 2 guesses": {
+      "seconds": 12.78,
+      "output_tokens": 5745,
+      "output_tokens_per_second": 449.4,
+      "steps": 522,
+      "guesses_kept": 0.59
+    },
+    "batch 8, up to 4 guesses": {
+      "seconds": 12.18,
+      "output_tokens": 5732,
+      "output_tokens_per_second": 470.6,
+      "steps": 488,
+      "guesses_kept": 0.454
+    },
+    "batch 8, up to 8 guesses": {
+      "seconds": 11.07,
+      "output_tokens": 5754,
+      "output_tokens_per_second": 519.9,
+      "steps": 465,
+      "guesses_kept": 0.302
+    }
+  },
+  "prompt_tokens_median": 255.0
+}

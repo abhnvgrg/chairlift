@@ -1,0 +1,36 @@
+{
+  "question": "How many operations does one decoding step start on the GPU, and how long is it busy?",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "threads": 1,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130",
+    "dtype": "float16",
+    "parameters": 494032768,
+    "model": "Qwen/Qwen2.5-0.5B-Instruct"
+  },
+  "load": {
+    "repeat": 3,
+    "seats": 32,
+    "requests": 32,
+    "rates": [
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      3.0
+    ]
+  },
+  "results": {
+    "batch 1, context 512": {
+      "operations": 537,
+      "step_ms": 16.5,
+      "gpu_busy_ms": 7.8
+    },
+    "batch 32, context 512": {
+      "operations": 537,
+      "step_ms": 21.5,
+      "gpu_busy_ms": 10.5
+    }
+  }
+}
