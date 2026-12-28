@@ -47,10 +47,10 @@ What each part is worth on the same GPU:
 
 | Part | What was measured | Without | With |
 | --- | --- | --- | --- |
-| Continuous batching | 128 requests at once, 32 seats: time until all have an answer | 14.2 s in fixed batches, 111.7 s one at a time | 6.9 s |
-| Prefix caching | 512 tokens of shared instructions: median wait for the first token | 69 ms | 20 ms |
-| Prompts in pieces | A 1,500-token document arrives: longest pause for the others | 106 ms | 37 ms |
-| Guessing ahead | 64 questions about a given text, 8 seats: time until all have an answer | 16.6 s | 11.1 s |
+| Continuous batching | 128 requests at once, 32 seats: time until all have an answer | 14.2 s in fixed batches, 111.7 s one at a time | 6.9&nbsp;s |
+| Prefix caching | 512 tokens of shared instructions: median wait for the first token | 69&nbsp;ms | 20&nbsp;ms |
+| Prompts in pieces | A 1,500-token document arrives: longest pause for the others | 106&nbsp;ms | 37&nbsp;ms |
+| Guessing ahead | 64 questions about a given text, 8 seats: time until all have an answer | 16.6&nbsp;s | 11.1&nbsp;s |
 
 When requests keep coming, up to 16 a second, 95 of 100 still see their first token in less than a tenth of a
 second:
