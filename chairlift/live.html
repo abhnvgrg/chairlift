@@ -84,6 +84,7 @@ section { margin-top: 32px; }
 }
 .bar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--read, 0); background: var(--others-reading); }
 .bar b { position: relative; font-weight: 600; }
+.bar.tiny b { visibility: hidden; }
 .bar.mine { background: var(--mine); }
 .bar.mine::before { background: var(--mine-reading); }
 .bar.on, .cell.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); z-index: 2; }
@@ -253,9 +254,10 @@ function measure() {
 const scale = () => $("track").clientWidth / span();
 
 function place(b) {
-  const end = b.off ?? seconds();
+  const end = b.off ?? seconds(), width = Math.max(3, (end - b.on) * scale() - 2);
   b.node.style.left = `${(b.on - origin) * scale()}px`;
-  b.node.style.width = `${Math.max(3, (end - b.on) * scale() - 2)}px`;
+  b.node.style.width = `${width}px`;
+  b.node.classList.toggle("tiny", width < 13 + 7 * String(b.n).length);
   if (b.first) b.node.style.setProperty("--read", `${Math.max(2, (b.first - b.on) * scale())}px`);
 }
 
