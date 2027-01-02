@@ -1,3 +1,4 @@
+import asyncio
 import json
 import threading
 import time
@@ -14,7 +15,7 @@ from chairlift import Engine, SamplingParams, Transformer
 from chairlift.cli import main
 from chairlift.server import create_app
 from chairlift.tokenizer import TextStream, Tokenizer
-from chairlift.worker import Worker
+from chairlift.worker import EngineDied, Worker
 
 TEXT = "the lift keeps moving and riders get on and off. größe, naïve, 東京, 🚡 " * 20
 CHAT = (
@@ -205,6 +206,37 @@ def test_shutting_down_does_not_leave_clients_hanging(server):
     server.worker.close()
     t.join(timeout=5)
     assert answer and answer[0].status_code == 503
+
+
+def test_a_crash_reaches_requests_still_in_the_inbox(chaotic, monkeypatch):
+    engine = Engine(chaotic.ours)
+    started, fail = threading.Event(), threading.Event()
+
+    def crash():
+        started.set()
+        assert fail.wait(5)
+        raise RuntimeError("failed forward pass")
+
+    monkeypatch.setattr(engine, "step", crash)
+    worker = Worker(engine)
+
+    async def ask():
+        with pytest.raises(EngineDied):
+            await anext(worker.stream([1, 2], SamplingParams()))
+
+    async def run():
+        first = asyncio.create_task(ask())
+        assert await asyncio.to_thread(started.wait, 5)
+        second = asyncio.create_task(ask())
+        await asyncio.sleep(0)  # let the second request enqueue while the first is in step()
+        fail.set()
+        await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+
+    try:
+        asyncio.run(run())
+    finally:
+        fail.set()
+        worker.close()
 
 
 @pytest.mark.parametrize(
