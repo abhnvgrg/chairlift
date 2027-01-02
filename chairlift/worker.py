@@ -38,6 +38,8 @@ class Worker:
         self.gap = Histogram(GAP_BUCKETS)
         self.on_change: Callable[[Engine], None] | None = None  # after a step or a cancellation
         self._ids = itertools.count(1)
+        self._admission = threading.Lock()
+        self._stopped = False
         self._inbox: queue.SimpleQueue = queue.SimpleQueue()
         self._streams: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = {}
         self._clock: dict[str, float] = {}  # when each request arrived or last got a token
@@ -46,14 +48,15 @@ class Worker:
 
     async def stream(self, prompt: list[int], params: SamplingParams) -> AsyncIterator[Output]:
         """Yield tokens as they are made. Leaving the loop early cancels the request."""
-        if self.error:
-            raise EngineDied("the engine has stopped") from self.error
-        if self.max_requests and self._open >= self.max_requests:
-            raise Busy(f"{self._open} requests are already running or waiting, try again soon")
-        id = f"req-{next(self._ids)}"
-        out: asyncio.Queue = asyncio.Queue()
-        self._inbox.put(("add", id, prompt, params, asyncio.get_running_loop(), out))
-        self._open += 1
+        with self._admission:
+            if self._stopped:
+                raise EngineDied("the engine has stopped") from self.error
+            if self.max_requests and self._open >= self.max_requests:
+                raise Busy(f"{self._open} requests are already running or waiting, try again soon")
+            id = f"req-{next(self._ids)}"
+            out: asyncio.Queue = asyncio.Queue()
+            self._inbox.put(("add", id, prompt, params, asyncio.get_running_loop(), out))
+            self._open += 1
         done = False
         try:
             while not done:
@@ -64,9 +67,10 @@ class Worker:
                 done = item.finish_reason is not None
                 yield item
         finally:
-            self._open -= 1
-            if not done:
-                self._inbox.put(("cancel", id))
+            with self._admission:
+                self._open -= 1
+                if not done and not self._stopped:
+                    self._inbox.put(("cancel", id))
 
     def close(self) -> None:
         self._inbox.put(("close",))
@@ -91,8 +95,20 @@ class Worker:
             self.on_change(self.engine)
 
     def _fail_all(self, error: EngineDied) -> None:
+        # Close admission before draining: a request may have arrived during the last step.
+        with self._admission:
+            self._stopped = True
+        while True:
+            try:
+                note = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+            if note[0] == "add":
+                _, id, _, _, loop, out = note
+                self._streams[id] = (loop, out)
         for id in list(self._streams):
             self._send(id, error)
+            self._forget(id)
 
     def _read_inbox(self, wait: bool) -> bool:
         """Handle every note. Sleeps when there is nothing to run. False means shut down."""
